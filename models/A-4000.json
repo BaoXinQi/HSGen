@@ -1,0 +1,12 @@
+{
+  "mean": -32.29596720001343,
+  "scale": 12.108537723131578,
+  "attr_sizes": [
+    5,
+    3,
+    5,
+    4,
+    5
+  ],
+  "checkpoint_sha256": "5f4d827386dcac4fc109f52b2db60ef912970a1c2d0be1b9c302e48f3ad797ed"
+}
