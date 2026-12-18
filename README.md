@@ -4,7 +4,9 @@
 
 Generate **4–16 seconds of heart sounds** in a browser with a local PyTorch model. Choose the duration, target heart rate, auscultation site and systolic murmur attributes. Play the result, inspect the waveform or spectrogram, and download a single 4 kHz mono PCM16 WAV.
 
-[Quick start](docs/quickstart.md) · [Conditions and patient counts](docs/conditioning.md) · [Data preparation](research/prepare.md) · [Training](research/README.md)
+**Non-commercial use only.** [Cite HSGen](#license-and-citation) when publishing or sharing results. Commercial use requires a separate written license.
+
+[Quick start](docs/quickstart.md) · [Conditions and patient counts](docs/conditioning.md) · [Data preparation](research/prepare.md) · [Training](research/README.md) · [License and citation](#license-and-citation) · [Collaborate](#help-shape-hsgen-v2-and-v3)
 
 ![HSGen generating an 80 bpm mitral-area example with grade III, holosystolic and plateau targets](docs/hsgen.png)
 
@@ -66,3 +68,19 @@ python -m research.evaluate --output outputs/mv80 --seed 1009
 The smoke test uses synthetic tensors. The real inference checks and acoustic demo use A-4000 weights. The test suite skips real-model checks when weights are missing. The separate evaluation demo retains the original four-second protocol. It creates four WAVs and a JSON summary for absent, I, II and III. Choose a new output directory for each run. It measures the fraction of in-band power below 200 Hz and relative systolic power using the requested timing. These measurements do not establish clinical grading or generalization. The separate `population_spectrum` function aggregates linear spectra by patient before calculating variation across patients.
 
 Training starts from a locally screened manifest. The repository provides cache construction, full-spectrum model A training, an experimental residual model B training path requiring a separate prior, and selected acoustic analyses. It excludes patient manifests, cluster launchers, legacy experiments and study-specific evaluation archives. The GUI is tied to A-4000 and its aggregate counts. For a newly trained model A, use `Engine("runs/A/model.pt", "runs/A/model.json")` with that run's own metadata.
+
+## License and citation
+
+HSGen is free to use, modify, retrain and fine-tune for **non-commercial purposes** under the [HSGen Non-Commercial License 1.0](LICENSE.md). This covers the code, GUI and pretrained A-4000 weights. **Commercial use requires a separate written license**, including use to generate training data for commercial models. To request a private conversation about licensing, [open an issue](https://github.com/BaoXinQi/HSGen/issues) with a brief, non-confidential description.
+
+**Cite HSGen** when you publish work using the software, weights or generated sounds. For shared audio, datasets and models, credit HSGen and link to this repository in the accompanying documentation. See [CITATION.cff](CITATION.cff) for the software reference.
+
+> HSGen contributors. *HSGen: A Diffusion-Based Generator for Controllable Heart Sound Synthesis* [Computer software]. https://github.com/BaoXinQi/HSGen
+
+A-4000 was trained using [The CirCor DigiScope Phonocardiogram Dataset v1.0.3](https://physionet.org/content/circor-heart-sound/1.0.3/) ([Oliveira et al., 2022](https://doi.org/10.13026/tshs-mw03)), available under the [Open Data Commons Attribution License v1.0](https://physionet.org/content/circor-heart-sound/view-license/1.0.3/).
+
+## Help shape HSGen v2 and v3
+
+Have you improved beat timing, murmur control, sound quality or diversity? If you have tried a different training strategy or fine-tuned A-4000, we would love to hear what changed and how you measured it. [Start a discussion in an issue](https://github.com/BaoXinQi/HSGen/issues) or [propose a change](https://github.com/BaoXinQi/HSGen/pulls). We welcome joint experiments and contributions to future releases.
+
+Collaboration is optional. Please keep patient recordings, identifiable information and confidential material out of public issues and pull requests.

@@ -1,0 +1,9 @@
+cff-version: 1.2.0
+message: "If you publish or publicly share work using HSGen or its outputs, cite this software. See LICENSE.md for non-commercial use and attribution terms."
+type: software
+title: "HSGen: A Diffusion-Based Generator for Controllable Heart Sound Synthesis"
+authors:
+  - name: "HSGen contributors"
+repository-code: "https://github.com/BaoXinQi/HSGen"
+url: "https://github.com/BaoXinQi/HSGen"
+license-url: "https://github.com/BaoXinQi/HSGen/blob/main/LICENSE.md"
