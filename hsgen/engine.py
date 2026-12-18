@@ -1,4 +1,4 @@
-"""Inference for HSGen's four-second full-spectrum diffusion model."""
+"""Four-second HSGen inference and overlapping, context-conditioned continuation."""
 
 import hashlib
 import io
@@ -11,17 +11,20 @@ import numpy as np
 import torch
 from torch.nn import functional as F
 
+from .conditions import STRIDE_SECONDS, encode, window_starts
 from .network import ATTR_SIZES, N_FREQ, N_TIME, UNet
-from .spectral import decode
+from .spectral import HOP, SAMPLE_RATE, decode
 
 DDIM_STEPS = 32
 GUIDANCE = 1.5
+FRAMES_PER_SECOND = SAMPLE_RATE // HOP
+CONTEXT = N_TIME - STRIDE_SECONDS * FRAMES_PER_SECOND  # Both endpoints count.
 
 
 def initial_noise(seed: int, identifier: str = "hsgen_4s") -> np.ndarray:
     """Draw noise independent of all conditions, using a local RNG.
 
-    The GUI uses a fixed identifier. A study can pass distinct window keys
+    The GUI uses a fixed identifier per window. A study can pass distinct keys
     and reuse each key and seed for every member of a paired comparison.
     """
     if isinstance(seed, (bool, np.bool_)) or not isinstance(seed, (int, np.integer)):
@@ -96,7 +99,6 @@ class Engine:
         self.model.eval().requires_grad_(False)
         self.model.to(device=self.device, memory_format=torch.channels_last)
 
-    @torch.inference_mode()
     def predict_db(
         self,
         hr: float,
@@ -108,6 +110,14 @@ class Engine:
         identifier: str = "hsgen_4s",
     ) -> np.ndarray:
         """Return a 97 × 401 log-magnitude spectrum on the training dB scale."""
+        spectrum = self._sample_window(hr, attrs, phase, progress, seed, identifier)
+        return spectrum * self.scale + self.mean
+
+    @torch.inference_mode()
+    def _sample_window(
+        self, hr, attrs, phase, progress, seed, identifier, previous=None
+    ) -> np.ndarray:
+        """Return one normalized model window, optionally reusing its left half."""
         attrs = np.asarray(attrs)
         phase = np.asarray(phase)
         progress = np.asarray(progress, dtype=np.float32)
@@ -128,8 +138,16 @@ class Engine:
 
         noise = initial_noise(seed, identifier)
         x = torch.from_numpy(noise).to(device).unsqueeze(0)
+        if previous is not None:
+            known = torch.as_tensor(previous[:, -CONTEXT:], device=device)[None, None]
+            prefix_noise = x[..., :CONTEXT].clone()
         times = torch.linspace(0.9999, 0.0, DDIM_STEPS + 1, device=device)
         for t, next_t in zip(times[:-1], times[1:]):
+            angle = t * (math.pi / 2)
+            alpha, sigma = angle.cos(), angle.sin()
+            if previous is not None:
+                # Present the overlap at the same noise level as the new frames.
+                x[..., :CONTEXT] = alpha * known + sigma * prefix_noise
             with torch.autocast(
                 device_type=device.type, dtype=torch.float16, enabled=device.type == "cuda"
             ):
@@ -140,17 +158,17 @@ class Engine:
             velocity = masked + GUIDANCE * (full - masked)
 
             # Recover x0 and epsilon from v, then take one deterministic DDIM step.
-            angle = t * (math.pi / 2)
-            alpha, sigma = angle.cos(), angle.sin()
             clean = alpha * x - sigma * velocity
             epsilon = sigma * x + alpha * velocity
             next_angle = next_t * (math.pi / 2)
             x = next_angle.cos() * clean + next_angle.sin() * epsilon
 
-        db = x[0, 0].cpu().numpy() * self.scale + self.mean
-        if not np.isfinite(db).all():
+        if previous is not None:
+            x[..., :CONTEXT] = known
+        spectrum = x[0, 0].cpu().numpy()
+        if not np.isfinite(spectrum).all():
             raise RuntimeError("Denoising returned an invalid spectrum.")
-        return db
+        return spectrum
 
     def generate(
         self,
@@ -165,3 +183,46 @@ class Engine:
         """Return 16,000 float samples. No reference waveform or spectrum is used."""
         spectrum = self.predict_db(hr, attrs, phase, progress, seed, identifier=identifier)
         return decode(spectrum, self.device)
+
+    def synthesize(
+        self,
+        hr: float,
+        site: str,
+        presence: str,
+        timing: str | None = None,
+        grade: str | None = None,
+        shape: str | None = None,
+        seed: int = 1009,
+        duration: int = 4,
+    ) -> np.ndarray:
+        """Generate 4–16 whole seconds using one continuous beat schedule.
+
+        Each continuation receives two seconds of generated spectral context.
+        For an odd duration, finish the last stride and trim the waveform.
+        Playback gain is applied separately, once per complete WAV.
+        """
+        starts = window_starts(duration)
+        attrs, phase, progress = encode(
+            hr, site, presence, timing, grade, shape, duration=starts[-1] + 4
+        )
+        if duration == 4:
+            return self.generate(hr, attrs, phase, progress, seed)
+
+        previous = None
+        parts = []
+        for start in starts:
+            first = start * FRAMES_PER_SECOND
+            frames = slice(first, first + N_TIME)
+            key = "hsgen_4s" if start == 0 else f"hsgen_window_{start}s"
+            window = self._sample_window(
+                hr, attrs, phase[frames], progress[frames], seed, key, previous
+            )
+            parts.append(window if start == 0 else window[:, CONTEXT:])
+            previous = window
+
+        # Reconstruct the assembled spectrum as one signal. Constrain its first
+        # four seconds to the original waveform throughout phase estimation.
+        opening = decode(parts[0] * self.scale + self.mean, self.device)
+        db = np.concatenate(parts, axis=1) * self.scale + self.mean
+        audio = decode(db, self.device, prefix=opening)
+        return audio[:duration * SAMPLE_RATE]

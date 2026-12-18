@@ -4,7 +4,15 @@ import unittest
 
 import numpy as np
 
-from hsgen.conditions import HR_MAX, HR_MIN, encode, support_count
+from hsgen.conditions import (
+    DURATION_MAX,
+    DURATION_MIN,
+    HR_MAX,
+    HR_MIN,
+    encode,
+    support_count,
+    window_starts,
+)
 
 
 class TestConditions(unittest.TestCase):
@@ -78,6 +86,56 @@ class TestConditions(unittest.TestCase):
         _, p, u = encode(64.041, "MV", "Absent")
         self.assertEqual(p[-1], 3)
         self.assertEqual(u[-1], 1.0)
+
+    def test_duration_limits_and_window_coverage(self):
+        self.assertEqual((DURATION_MIN, DURATION_MAX), (4, 16))
+        for duration in (3, 17, -1, 0, 4.5, 6.0, False, None, "8", float("inf")):
+            with self.subTest(duration=duration):
+                with self.assertRaises(ValueError):
+                    window_starts(duration)
+                with self.assertRaises(ValueError):
+                    encode(80, "MV", "Absent", duration=duration)
+        for duration in range(4, 17):
+            starts = window_starts(duration)
+            self.assertEqual(starts[0], 0)
+            self.assertEqual(starts[-1] + 4, duration + duration % 2)
+            self.assertTrue(all(b - a == 2 for a, b in zip(starts, starts[1:])))
+
+    def test_first_four_seconds_and_overlaps_are_preserved(self):
+        for hr in (60, 64.041, 77, 80, 103.5, 150):
+            request = (hr, "TV", "Present", "Holosystolic", "I/VI", "Plateau")
+            attrs, p, u = encode(*request, duration=16)
+            original = encode(*request)
+            np.testing.assert_array_equal(original[0], attrs)
+            np.testing.assert_array_equal(original[1], p[:401])
+            np.testing.assert_array_equal(original[2], u[:401])
+            for duration in range(4, 17):
+                n = duration * 100 + 1
+                _, phase, progress = encode(*request, duration=duration)
+                np.testing.assert_array_equal(phase, p[:n])
+                np.testing.assert_array_equal(progress, u[:n])
+            starts = window_starts(16)
+            windows = [encode(*request, duration=s + 4) for s in starts]
+            for i, start in enumerate(starts[1:], 1):
+                for channel in (1, 2):
+                    prev = windows[i - 1][channel][-401:]
+                    curr = windows[i][channel][100 * start:]
+                    np.testing.assert_array_equal(prev[200:], curr[:201])
+
+    def test_no_phase_restart_over_sixteen_seconds(self):
+        for hr in range(HR_MIN, HR_MAX + 1):
+            _, phase, progress = encode(hr, "MV", "Absent", duration=16)
+            changes = phase[1:] != phase[:-1]
+            np.testing.assert_array_equal(
+                phase[1:][changes], (phase[:-1][changes] + 1) % 4
+            )
+            self.assertTrue(np.all(np.diff(progress)[~changes] > 0))
+            self.assertTrue(np.all((0 <= progress) & (progress <= 1)))
+            beats = 1 + np.flatnonzero(changes & (phase[1:] == 0))
+            # Limiting cumulative error catches drift from rounding each period.
+            np.testing.assert_allclose(
+                (beats - beats[0]) / 100, np.arange(len(beats)) * 60 / hr, atol=0.0101
+            )
 
     def test_unique_patient_counts(self):
         self.assertEqual(support_count("AV", "Absent"), 449)

@@ -20,6 +20,9 @@ REQUEST = dict(hr=80, site="MV", presence="Present", timing="Holosystolic",
 class Controls(unittest.TestCase):
     def test_population(self):
         rows = config("cpu")["support"]
+        settings = config("cpu")
+        self.assertEqual((settings["duration_min"], settings["duration"], settings["duration_max"]),
+                         (4, 4, 16))
         self.assertEqual(len(rows), 400)
         for shape, count in [(None, 3), ("Plateau", 2), ("Decrescendo", 1), ("Diamond", 0)]:
             selected = {k: REQUEST[k] for k in ("site", "timing", "grade")}
@@ -55,8 +58,8 @@ class HttpContract(unittest.TestCase):
             device = "cpu"
 
             @staticmethod
-            def generate(*args):
-                return np.sin(np.arange(16000) * 0.1)
+            def synthesize(duration, **kwargs):
+                return np.sin(np.arange(duration * 4000) * 0.1)
 
         cls.service = Server(Fixture(), 0)
         cls.thread = threading.Thread(target=cls.service.serve_forever, daemon=True)
@@ -97,6 +100,16 @@ class HttpContract(unittest.TestCase):
         self.assertEqual(status, 200)
         with wave.open(io.BytesIO(wav), "rb") as f:
             self.assertEqual(f.getparams()[:4], (1, 2, 4000, 16000))
+
+    def test_duration(self):
+        path = "/api/generate"
+        for value in (True, 3, 17, 4.5, None, "8"):
+            self.assertEqual(self.request(path, {**REQUEST, "duration": value})[0], 400)
+        for duration in (4, 5, 8, 15, 16):
+            status, data = self.request(path, {**REQUEST, "duration": duration})
+            self.assertEqual(status, 200)
+            with wave.open(io.BytesIO(data), "rb") as f:
+                self.assertEqual(f.getparams()[:4], (1, 2, 4000, 4000 * duration))
 
 
 @unittest.skipUnless(MODEL.exists(), "Local A-4000 checkpoint is not installed")

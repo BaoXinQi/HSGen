@@ -2,9 +2,9 @@
 
 **A Diffusion-Based Generator for Controllable Heart Sound Synthesis**
 
-Generate a four-second phonocardiogram (PCG) in a browser using a local PyTorch model. Change the target heart rate, auscultation site and systolic murmur labels. Play the result, inspect its waveform or spectrogram, and download the original 4 kHz mono PCM16 WAV.
+Generate **4–16 seconds of heart sounds** in a browser with a local PyTorch model. Choose the duration, target heart rate, auscultation site and systolic murmur attributes. Play the result, inspect the waveform or spectrogram, and download a single 4 kHz mono PCM16 WAV.
 
-[中文使用说明](docs/quickstart-zh.md) · [Conditions and patient counts](docs/conditioning.md) · [Data preparation](research/prepare.md) · [Training](research/README.md)
+[Quick start](docs/quickstart.md) · [Conditions and patient counts](docs/conditioning.md) · [Data preparation](research/prepare.md) · [Training](research/README.md)
 
 ![HSGen generating an 80 bpm mitral-area example with grade III, holosystolic and plateau targets](docs/hsgen.png)
 
@@ -23,12 +23,13 @@ Open [the local app](http://127.0.0.1:8765/) if your browser does not open autom
 
 ## Compare two sounds
 
-Choose **80 bpm**, **MV**, a **holosystolic plateau** murmur and seed **1009**. Generate grade I, then change only the grade to III and generate again. Switch between the results under **Recent clips**. Use **Use settings** to restore a clip's parameters. Leaving the seed empty draws fresh noise for each generation.
+Choose **80 bpm**, **MV**, a **holosystolic plateau** murmur, **15 s** and seed **1009**. Generate grade I, then change only the grade to III and generate again. Switch between results under **Recent clips**. Select **Use settings** to restore a clip's parameters. Leaving the seed empty draws fresh noise for each generation.
 
 The page keeps the last ten clips in memory. Download anything you want to keep before refreshing or closing the tab. WAV names record the selected settings and seed. The live waveform is scaled per clip, so peak height across displays is not an absolute amplitude comparison.
 
 | Input | Available choices |
 |---|---|
+| Duration | 4–16 s in one-second increments, default 4 s |
 | Heart rate | 60–150 bpm, integer |
 | Site | Aortic, pulmonary, tricuspid, mitral |
 | Murmur | Absent or present |
@@ -43,7 +44,13 @@ The page keeps the last ten clips in memory. Download anything you want to keep 
 
 The browser supplies a heart rate and labels. The app builds a regular beat schedule from population timing summaries derived from the screened CirCor DigiScope v1.0.3 training pool. It uses no individual reference trace. A single conditional U-Net generates a log-magnitude spectrum from noise using 32 DDIM steps and classifier-free guidance of 1.5. The decoder uses 192 Griffin–Lim iterations. The model uses a 20–500 Hz band and a 10 ms frame spacing.
 
-A fixed seed keeps the initial noise constant across condition changes on the same setup. Different devices or library versions can give different numerical results. This interface currently uses regular beats and fixed four-second clips.
+### Longer recordings
+
+The network was trained on four-second windows. For an eight-second request it processes 0–4, 2–6 and 4–8 seconds on one continuous beat schedule. At each denoising step the previous two seconds of generated spectrum are presented at the current noise level. The sampler preserves that overlap and appends only the new two seconds. Each new window has its own noise draw derived from the seed and start time.
+
+The decoder reconstructs the assembled spectrum as one signal while preserving the original four-second waveform. A 15-second request uses seven model windows to reach 16 seconds and trims the last second. Playback gain is set once for the complete file, so a shorter export may differ in volume from the same interval of a longer export.
+
+A fixed seed keeps the initial noise constant across condition changes on the same setup. Different devices or library versions can give different numerical results. This demo uses regular beats. Continuity of the input schedule does not guarantee clinically correct timing or uniform sound quality throughout a recording.
 
 ## Research and testing
 
@@ -56,6 +63,6 @@ python -m research.train --smoke
 python -m research.evaluate --output outputs/mv80 --seed 1009
 ```
 
-The smoke test uses synthetic tensors. The real inference check and acoustic demo use A-4000 weights. The test suite skips the real-model check when weights are missing. The evaluation demo creates four WAVs and a JSON summary for absent, I, II and III. Choose a new output directory for each run. It measures the fraction of in-band power below 200 Hz and relative systolic power using the requested timing. These measurements do not establish clinical grading or generalization. The separate `population_spectrum` function aggregates linear spectra by patient before calculating variation across patients.
+The smoke test uses synthetic tensors. The real inference checks and acoustic demo use A-4000 weights. The test suite skips real-model checks when weights are missing. The separate evaluation demo retains the original four-second protocol. It creates four WAVs and a JSON summary for absent, I, II and III. Choose a new output directory for each run. It measures the fraction of in-band power below 200 Hz and relative systolic power using the requested timing. These measurements do not establish clinical grading or generalization. The separate `population_spectrum` function aggregates linear spectra by patient before calculating variation across patients.
 
 Training starts from a locally screened manifest. The repository provides cache construction, full-spectrum model A training, an experimental residual model B training path requiring a separate prior, and selected acoustic analyses. It excludes patient manifests, cluster launchers, legacy experiments and study-specific evaluation archives. The GUI is tied to A-4000 and its aggregate counts. For a newly trained model A, use `Engine("runs/A/model.pt", "runs/A/model.json")` with that run's own metadata.

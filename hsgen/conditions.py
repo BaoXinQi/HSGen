@@ -4,12 +4,14 @@ See docs/conditioning.md for the source and interpretation of the aggregate
 tables. Inference uses no example waveform, recording ID or individual timing.
 """
 
-from numbers import Real
+from numbers import Integral, Real
 
 import numpy as np
 
 
 HR_MIN, HR_MAX = 60, 150
+DURATION_MIN, DURATION_MAX = 4, 16
+STRIDE_SECONDS = 2
 SAMPLE_RATE = 4_000
 WINDOW_SAMPLES = 4 * SAMPLE_RATE
 FRAME_HOP = 40  # 10 ms in the original 4 kHz domain.
@@ -114,31 +116,54 @@ def support_count(site, presence, timing=None, grade=None, shape=None) -> int:
     return _PRESENT_COUNTS[s - 1][t][g][h]
 
 
-def _phase_edges(hr: float) -> np.ndarray:
+def _duration(seconds) -> int:
+    if isinstance(seconds, bool) or not isinstance(seconds, Integral) or not (
+        DURATION_MIN <= seconds <= DURATION_MAX
+    ):
+        raise ValueError(f"Duration must be a whole number from {DURATION_MIN} to {DURATION_MAX} seconds")
+    return int(seconds)
+
+
+def window_starts(duration: int) -> tuple[int, ...]:
+    """Return starts in seconds for the complete 4 s windows covering a request.
+
+    With a 2 s stride the last window extends one second beyond an odd request.
+    The engine generates through that window and crops the final waveform.
+    """
+    stop = _duration(duration) - WINDOW_SAMPLES // SAMPLE_RATE + STRIDE_SECONDS
+    return tuple(range(0, stop, STRIDE_SECONDS))
+
+
+def _phase_edges(hr: float, duration: int = 4) -> np.ndarray:
     """Regular schedule, including full phases crossing each crop boundary."""
     bpm, *columns = _TIMING_MS.T
     s1, s2_onset, s2 = (np.interp(hr, bpm, col) / 1000 for col in columns)
     period = 60.0 / hr
     first_s1 = (period - s2_onset - s2) / 2  # Start in mid-diastole.
-    onsets = first_s1 + np.arange(-1, int(4 / period) + 2) * period
+    onsets = first_s1 + np.arange(-1, int(duration / period) + 2) * period
     edges = onsets[:, None] + np.array([0.0, s1, s2_onset, s2_onset + s2])
     # Round absolute times once. Rounding each period would accumulate drift.
     return np.rint(edges.ravel() * SAMPLE_RATE).astype(np.int64)
 
 
-def encode(hr, site, presence, timing=None, grade=None, shape=None):
-    """Return (attribute IDs, phase IDs, phase progress) for one 4 s sample.
+def encode(hr, site, presence, timing=None, grade=None, shape=None, *, duration=4):
+    """Return (attribute IDs, phase IDs, phase progress) on one continuous clock.
 
-    Shapes are (5,), (401,), (401,). Phase IDs 0 through 3 indicate S1,
-    systole, S2 and diastole. HR is passed separately to the network.
+    The attribute vector has five IDs. Both timing vectors have duration * 100
+    + 1 frames. Phase IDs 0 through 3 indicate S1, systole, S2 and diastole.
+    HR is passed separately to the network.
     """
     if isinstance(hr, bool) or not isinstance(hr, Real) or not HR_MIN <= hr <= HR_MAX:
         raise ValueError(f"Heart rate must be a number from {HR_MIN} to {HR_MAX} bpm")
+    duration = _duration(duration)
     attrs = np.asarray(_attributes(site, presence, timing, grade, shape), dtype=np.int64)
-    edges = _phase_edges(float(hr))
-    frames = np.arange(0, WINDOW_SAMPLES + 1, FRAME_HOP)
-    # Use the final in-window phase at exactly 4.00 s, as in training.
-    lookup = np.minimum(frames, WINDOW_SAMPLES - 1)
+    edges = _phase_edges(float(hr), duration)
+    frames = np.arange(0, duration * SAMPLE_RATE + 1, FRAME_HOP)
+    # At each 4 s window's right endpoint, keep the phase of its last audio
+    # sample, as in training. All overlapping windows share this decision.
+    lookup = frames.copy()
+    step = STRIDE_SECONDS * SAMPLE_RATE // FRAME_HOP
+    lookup[WINDOW_SAMPLES // FRAME_HOP::step] -= 1
     idx = np.searchsorted(edges, lookup, side="right") - 1
     phase = (idx % 4).astype(np.uint8)
     # Use the full duration even when the first or last phase is truncated.

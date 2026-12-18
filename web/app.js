@@ -2,37 +2,11 @@
 
 const $ = id => document.getElementById(id);
 const form = $("form");
-const labels = {
-  title:["心音生成器","Heart sound generator"],
-  loading:["连接中","Connecting"], offline:["模型不可用","Model unavailable"],
-  notReady:["暂时无法使用模型，请检查服务状态和模型权重。","Check the local server and model weights."],
-  retry:["重新连接","Retry"], rhythm:["心率与听诊部位","Heart rate and site"], hr:["目标心率","Target heart rate"],
-  less:["降低心率","Decrease heart rate"], more:["提高心率","Increase heart rate"],
-  site:["听诊部位","Auscultation site"], AV:["主动脉瓣区","Aortic"], MV:["二尖瓣区","Mitral"],
-  PV:["肺动脉瓣区","Pulmonary"], TV:["三尖瓣区","Tricuspid"],
-  murmur:["收缩期杂音","Systolic murmur"], Present:["有","On"], Absent:["无","Off"], noMurmur:["无杂音","No murmur"],
-  grade:["杂音等级","Grade"], timing:["时相","Timing"], shape:["形状","Shape"], unspecified:["不限","Any"],
-  "Early-systolic":["收缩早期","Early systolic"], "Mid-systolic":["收缩中期","Mid systolic"],
-  "Late-systolic":["收缩晚期","Late systolic"], Holosystolic:["全收缩期","Holosystolic"],
-  Plateau:["平台形","Plateau"], Diamond:["菱形","Diamond"], Crescendo:["递增形","Crescendo"], Decrescendo:["递减形","Decrescendo"],
-  support:["候选训练患者中有 % 人符合此部位和杂音条件，未限定心率。","Eligible patients matching site and murmur labels · % across all heart rates."],
-  rare:["候选训练患者中仅 % 人符合此部位和杂音条件，未限定心率。样本很少。","Few matching patients in the eligible training pool · % across all heart rates."],
-  unseen:["候选训练患者中没有此部位和杂音组合，未限定心率。仅供探索。","No eligible training patients match this site and murmur at any heart rate."],
-  ignored:["无杂音时，等级、时相和形状不参与生成。","Grade, timing and shape are omitted when murmur is off."],
-  seed:["随机种子","Seed"], random:["每次随机","Random"], randomize:["选取随机种子并固定","Pick a fixed random seed"],
-  reset:["恢复默认","Reset"], generate:["生成心音","Generate"], busy:["生成中","Generating"],
-  output:["合成心音","Synthesized audio"], wave:["波形","Waveform"], spectrum:["时频图","Spectrogram"],
-  prompt:["点击「生成心音」后，在这里试听","Generate a clip to listen here"],
-  running:["正在合成心音…","Synthesizing a heart sound…"],
-  seek:["播放位置","Playback position"], play:["播放","Play"], pause:["暂停","Pause"], download:["下载 WAV","Save WAV"],
-  failed:["生成失败，请重试。","Generation failed. Please try again."], audioError:["播放失败，请下载 WAV 试听。","Playback unavailable. Download the WAV to listen."],
-  history:["最近生成","Recent clips"], reuse:["载入参数","Use settings"],
-  caution:["仅供研究。等级、时相与形状是目标条件，未经临床验证。","For research only. Requested murmur labels have not been clinically verified."],
-  partial:["有杂音","Murmur"], scheduled:["目标","Target"],
+const names = {
+  "Early-systolic":"Early systolic", "Mid-systolic":"Mid systolic",
+  "Late-systolic":"Late systolic", Holosystolic:"Holosystolic",
+  Plateau:"Plateau", Diamond:"Diamond", Crescendo:"Crescendo", Decrescendo:"Decrescendo"
 };
-let lang = 0;
-try { lang = localStorage.getItem("hsgen-lang")==="en" ? 1 : 0; } catch {}
-const t = key => labels[key][lang];
 let cfg = null, loading = true, busy = false, clip = null, mode = "wave";
 let frame, started, context, source, offset = 0;
 const clips = [];
@@ -54,12 +28,24 @@ $("minus").onclick = () => changeRate(+$("hr").value-1);
 $("plus").onclick = () => changeRate(+$("hr").value+1);
 const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0] >>> 1;
 $("randomize").onclick = () => { $("seed").value = newSeed(); };
-form.onreset = () => requestAnimationFrame(() => {changeRate($("hr").value); updateLabels();});
+function previewDuration() {
+  if (clip) return;
+  $("seek").max = $("duration").value;
+  tick();
+  draw();
+}
+$("duration").onchange = previewDuration;
+form.onreset = () => requestAnimationFrame(() => {
+  changeRate($("hr").value);
+  updateLabels();
+  previewDuration();
+});
 function parameters() {
   const values = new FormData(form);
   return {
     hr:Number(values.get("hr")), site:values.get("site"), presence:values.get("presence"),
     grade:values.get("grade")||null, timing:values.get("timing")||null, shape:values.get("shape")||null,
+    duration:Number(values.get("duration")),
     seed:values.get("seed")==="" ? newSeed() : Number(values.get("seed"))
   };
 }
@@ -68,24 +54,25 @@ function updateLabels() {
   $("features").disabled = absent;
   const info = $("support");
   info.dataset.rare = "false";
-  info.textContent = absent ? t("ignored") : "";
+  info.textContent = absent ? "Grade, timing and shape are omitted when murmur is off." : "";
   if (absent || !Array.isArray(cfg?.support)) return;
   const p = parameters();
   const n = cfg.support.find(row => ["site","grade","timing","shape"].every(key=>row[key]===p[key]))?.n ?? 0;
   info.dataset.rare = String(n<5);
-  info.textContent = t(!n ? "unseen" : n<5 ? "rare" : "support").replace("%", n);
+  info.textContent = !n ? "No eligible training patients match this site and murmur at any heart rate." :
+    (n<5 ? "Only " : "")+n+" eligible training "+(n===1?"patient matches":"patients match")+" this site and murmur across all heart rates.";
 }
 form.addEventListener("change", updateLabels);
 
 function state() {
   $("status").dataset.status = loading ? "loading" : cfg?.ready ? "ready" : "offline";
-  $("model").textContent = loading ? t("loading") : cfg?.ready ? [cfg.model,cfg.device?.toUpperCase()].filter(Boolean).join(" · ") : t("offline");
+  $("model").textContent = loading ? "Connecting" : cfg?.ready ? [cfg.model,cfg.device?.toUpperCase()].filter(Boolean).join(" · ") : "Model unavailable";
   $("config-error").hidden = !!cfg?.ready || loading;
   $("generate").disabled = busy || !cfg?.ready;
   $("generate").classList.toggle("busy",busy);
-  $("generate-label").textContent = t(busy ? "busy" : "generate");
-  $("prompt").textContent = clip ? "" : t(busy ? "running" : "prompt");
-  $("spec").textContent = (cfg?.duration||4)+" s · "+(cfg?.sample_rate||4000)/1000+" kHz · PCM 16";
+  $("generate-label").textContent = busy ? "Generating" : "Generate";
+  $("prompt").textContent = clip ? "" : busy ? "Synthesizing audio…" : "Generate a clip to listen here";
+  $("spec").textContent = (cfg?.sample_rate||4000)/1000+" kHz · 16-bit mono";
   updateLabels();
 }
 async function configure() {
@@ -102,6 +89,12 @@ async function configure() {
     $("low").textContent = cfg.hr_min;
     $("high").textContent = cfg.hr_max;
     changeRate($("hr").value);
+    const options = [];
+    for (let d=cfg.duration_min; d<=cfg.duration_max; d++) {
+      options.push(new Option(d+" s",String(d),d===cfg.duration,d===cfg.duration));
+    }
+    if (options.length) $("duration").replaceChildren(...options);
+    previewDuration();
   } catch { cfg = null; }
   loading = false;
   state();
@@ -110,10 +103,10 @@ async function configure() {
 $("retry").onclick = configure;
 
 function summary(p) {
-  const attrs = p.presence==="Absent" ? [t("noMurmur")] : [
-    p.grade?.split("/")[0] || t("partial"), p.timing && t(p.timing), p.shape && t(p.shape)
+  const attrs = p.presence==="Absent" ? ["No murmur"] : [
+    p.grade ? "Grade "+p.grade.split("/")[0] : "Murmur", p.timing && names[p.timing], p.shape && names[p.shape]
   ];
-  return [t("scheduled")+" "+p.hr+" BPM",p.site,...attrs,t("seed")+" "+p.seed].filter(Boolean).join(" · ");
+  return [p.duration+" s","Target "+p.hr+" BPM",p.site,...attrs,"Seed "+p.seed].filter(Boolean).join(" · ");
 }
 function describe() {
   $("clip-info").textContent = clip ? summary(clip.params) : "";
@@ -135,7 +128,7 @@ $("reuse").onclick = () => {
 $("history").onchange = () => selectClip(clips[+$("history").value]);
 
 // The server emits mono PCM16 WAV. Read chunks rather than assuming a 44-byte header.
-function parseAudio(bytes) {
+function parseAudio(bytes, duration) {
   const view = new DataView(bytes);
   const u32 = i => view.getUint32(i,true);
   const u16 = i => view.getUint16(i,true);
@@ -146,7 +139,7 @@ function parseAudio(bytes) {
     at+=8;
     if (at+size>view.byteLength) throw Error();
     if (id===0x20746d66 && size>=16 && u16(at)===1 && u16(at+2)===1 && u16(at+14)===16) sampleRate=u32(at+4);
-    if (id===0x61746164 && sampleRate===cfg.sample_rate && size===sampleRate*cfg.duration*2) {
+    if (id===0x61746164 && sampleRate===cfg.sample_rate && size===sampleRate*duration*2) {
       const samples=new Float32Array(size/2);
       for (let i=0;i<samples.length;i++) samples[i]=view.getInt16(at+2*i,true)/32768;
       return {sampleRate,samples,duration:samples.length/sampleRate};
@@ -160,8 +153,11 @@ function selectClip(item) {
   clip = item;
   $("play").disabled = $("seek").disabled = $("spectrum").disabled = false;
   $("seek").max = clip.duration;
+  tick();
   $("download").href = clip.url;
-  $("download").download = "HSGen_"+Object.values(clip.params).filter(v=>v!==null).join("_").replaceAll("/","-")+".wav";
+  const {hr,site,presence,timing,shape,grade,seed,duration}=clip.params;
+  const fields = ["HSGen",duration+"s",hr+"bpm",site,presence,grade,timing,shape,seed];
+  $("download").download = fields.filter(v=>v!==null).join("_").replaceAll("/","-")+".wav";
   $("download").removeAttribute("aria-disabled");
   $("cursor").hidden = true;
   describe();
@@ -179,21 +175,33 @@ form.onsubmit = async event => {
   showError("");
   busy = true;
   state();
+  const submitted = performance.now();
+  $("progress").hidden = false;
+  $("progress-label").textContent = "Generating a "+params.duration+"-second clip…";
+  $("elapsed").textContent = "0 s elapsed";
+  const timer = setInterval(()=>{
+    $("elapsed").textContent = Math.floor((performance.now()-submitted)/1000)+" s elapsed";
+  },1000);
   try {
     const res = await fetch("/api/generate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(params)});
     if (!res.ok) {
       const result = await res.json().catch(()=>({}));
-      showError([t("failed"),result.error].filter(Boolean).join(" "));
+      showError(["Generation failed. Please try again.",result.error].filter(Boolean).join(" "));
       return;
     }
     const bytes=await res.arrayBuffer();
-    const item = {...parseAudio(bytes),params,url:URL.createObjectURL(new Blob([bytes],{type:"audio/wav"}))};
+    const item = {...parseAudio(bytes,params.duration),params,url:URL.createObjectURL(new Blob([bytes],{type:"audio/wav"}))};
     clips.unshift(item);
     selectClip(item);
     if (clips.length>10) {URL.revokeObjectURL(clips.pop().url);describe();}
-    $("player").scrollIntoView({block:"nearest"});
-  } catch { showError(t("failed")); }
-  finally { busy = false; state(); }
+    requestAnimationFrame(()=>$("player").scrollIntoView({block:"nearest"}));
+  } catch { showError("Generation failed. Please try again."); }
+  finally {
+    clearInterval(timer);
+    $("progress").hidden=true;
+    busy=false;
+    state();
+  }
 };
 
 // Play at a browser-supported rate while preserving original WAV bytes for download.
@@ -202,14 +210,15 @@ function position() {
 }
 function tick() {
   const sec=clip ? position() : 0;
-  const duration=clip?.duration||cfg?.duration||4;
+  const duration=clip?.duration||Number($("duration").value);
   $("time").textContent=sec.toFixed(2)+" / "+duration.toFixed(2)+" s";
   $("cursor").style.left=100*sec/duration+"%";
   $("seek").value=sec;
   if (source) frame=requestAnimationFrame(tick);
 }
 function playButton() {
-  $("play").setAttribute("aria-label",t(source ? "pause" : "play"));
+  $("play").setAttribute("aria-label",source ? "Pause" : "Play");
+  $("play").title=source ? "Pause" : "Play";
   $("playicon").setAttribute("d",source ? "M6 4h4v16H6zM14 4h4v16h-4z" : "M7 4 20 12 7 20z");
 }
 function stop(time=0) {
@@ -250,7 +259,7 @@ $("play").onclick = async () => {
     context ??= new AudioContext();
     await context.resume();
     if (!source) start();
-  } catch {stop();showError(t("audioError"));}
+  } catch {stop();showError("Playback unavailable. Download the WAV to listen.");}
 };
 $("seek").oninput = () => {
   const playing=!!source;
@@ -304,7 +313,7 @@ function draw() {
   canvas.width=Math.round(width*scale);
   canvas.height=Math.round(height*scale);
   ctx.scale(scale,scale);
-  const duration=clip?.duration||cfg?.duration||4;
+  const duration=clip?.duration||Number($("duration").value);
   ctx.font="11px system-ui, sans-serif";
   ctx.textBaseline="bottom";
   if (mode==="spectrum" && clip) {
@@ -335,11 +344,13 @@ function draw() {
       }
     }
   }
+  // Keep both endpoints legible, including the final odd second on narrow screens.
+  const interval=Math.max(1,Math.ceil(duration*48/width));
   for(let i=0;i<=duration*4;i++){
     const x=Math.round(i*width/(duration*4));
     ctx.fillStyle=i%4===0 ? "#ddfff420" : "#ddfff409";
     ctx.fillRect(Math.min(x,width-1),0,1,h);
-    if (i%4===0){
+    if (i===duration*4 || (i%(interval*4)===0 && x<=width-43)){
       ctx.fillStyle="#a5bec3";
       ctx.textAlign=i===0?"left":i===duration*4?"right":"center";
       ctx.fillText(i/4+" s",x,height);
@@ -347,7 +358,7 @@ function draw() {
   }
   $("signal").setAttribute("role","img");
   $("signal").removeAttribute("aria-hidden");
-  $("signal").setAttribute("aria-label",clip ? t(mode)+" · "+summary(clip.params) : t("prompt"));
+  $("signal").setAttribute("aria-label",clip ? $(mode).textContent+" · "+summary(clip.params) : "Generate a clip to listen here");
 }
 for(const button of ["wave","spectrum"]) $(button).onclick=()=>{
   mode=button;
@@ -355,26 +366,5 @@ for(const button of ["wave","spectrum"]) $(button).onclick=()=>{
   draw();
 };
 new ResizeObserver(draw).observe($("graph"));
-function translate(){
-  document.documentElement.lang=lang?"en":"zh-CN";
-  document.title="HSGen · "+t("title");
-  $("language").lang=lang?"zh-CN":"en";
-  $("language").textContent=lang?"中文":"English";
-  document.querySelectorAll("[data-i]").forEach(node=>{node.textContent=t(node.dataset.i);});
-  document.querySelectorAll("[data-label]").forEach(node=>{
-    node.title=t(node.dataset.label);
-    node.setAttribute("aria-label",node.title);
-  });
-  $("seed").placeholder=t("random");
-  playButton();
-  describe();
-  state();
-  draw();
-}
-$("language").onclick=()=>{
-  lang=1-lang;
-  try {localStorage.setItem("hsgen-lang",lang?"en":"zh");} catch {}
-  translate();
-};
-translate();
+playButton();
 configure();

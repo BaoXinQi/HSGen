@@ -8,7 +8,9 @@ import threading
 import traceback
 import webbrowser
 
-from .conditions import HR_MIN, HR_MAX, TOKEN_MAPS, encode, support_count
+from .conditions import (
+    DURATION_MIN, DURATION_MAX, HR_MIN, HR_MAX, TOKEN_MAPS, encode, support_count,
+)
 from .engine import Engine
 from .spectral import SAMPLE_RATE, wav_bytes
 
@@ -22,7 +24,7 @@ FILES = {
     "/style.css": ("style.css", "text/css"),
     "/app.js": ("app.js", "text/javascript"),
 }
-FIELDS = {"hr", "site", "presence", "timing", "grade", "shape", "seed"}
+FIELDS = {"hr", "site", "presence", "timing", "grade", "shape", "seed", "duration"}
 
 
 def config(device):
@@ -36,11 +38,13 @@ def config(device):
         support.append(dict(site=site, timing=timing, grade=grade, shape=shape,
                             n=support_count(site, "Present", timing, grade, shape)))
     return dict(model="HSGen · A-4000", ready=True, device=str(device),
-                sample_rate=SAMPLE_RATE, duration=4, hr_min=HR_MIN, hr_max=HR_MAX,
+                sample_rate=SAMPLE_RATE, duration=4, duration_min=DURATION_MIN,
+                duration_max=DURATION_MAX, hr_min=HR_MIN, hr_max=HR_MAX,
                 support=support, absent_support={s: support_count(s, "Absent") for s in options("site")})
 
 
-def parameters(payload):
+def synthesis_request(payload):
+    """Validate all UI fields before entering the inference queue."""
     if not isinstance(payload, dict) or set(payload) - FIELDS:
         raise ValueError("Invalid request fields.")
     seed, hr = payload.get("seed"), payload.get("hr")
@@ -48,8 +52,21 @@ def parameters(payload):
         raise ValueError("Seed must be an integer between 0 and 2147483647.")
     if type(hr) is not int or not HR_MIN <= hr <= HR_MAX:
         raise ValueError(f"Heart rate must be an integer between {HR_MIN} and {HR_MAX}.")
-    arrays = encode(hr, *(payload.get(k) for k in ("site", "presence", "timing", "grade", "shape")))
-    return (hr, *arrays, seed)
+    duration = payload.get("duration", 4)
+    if type(duration) is not int or not DURATION_MIN <= duration <= DURATION_MAX:
+        raise ValueError(f"Duration must be a whole number from {DURATION_MIN} to {DURATION_MAX} seconds.")
+    labels = {key: payload.get(key) for key in ("site", "presence", "timing", "grade", "shape")}
+    support_count(**labels)  # Validate the tokens. Unseen combinations remain available.
+    return dict(hr=hr, seed=seed, duration=duration, **labels)
+
+
+def parameters(payload):
+    """Legacy four-second input tensor interface for the acoustic reference experiment."""
+    spec = synthesis_request(payload)
+    if spec.pop("duration") != 4:
+        raise ValueError("Use Engine.synthesize for multi-window generation.")
+    seed = spec.pop("seed")
+    return spec["hr"], *encode(**spec), seed
 
 
 class Server(ThreadingHTTPServer):
@@ -121,21 +138,20 @@ class Handler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
             if not 0 < length <= 2048 or self.headers.get("Transfer-Encoding"):
                 return self.fail(413, "Invalid request size.")
-            args = parameters(json.loads(self.rfile.read(length).decode("utf-8")))
+            args = synthesis_request(json.loads(self.rfile.read(length).decode("utf-8")))
         except (ValueError, RecursionError, UnicodeError) as exc:
             return self.fail(400, str(exc))
         if not self.server.lock.acquire(blocking=False):
             return self.fail(429, "Another synthesis is running. Please retry shortly.")
         try:
-            data = wav_bytes(self.server.engine.generate(*args))
+            data = wav_bytes(self.server.engine.synthesize(**args))
         except Exception:
             traceback.print_exc()
             return self.fail(500, "Synthesis failed. Check the local server log.")
         finally:
             self.server.lock.release()
-        self.send(200, data, "audio/wav", {
-            "Content-Disposition": f'attachment; filename="HSGen_{args[0]}bpm_{args[-1]}.wav"'
-        })
+        filename = f"HSGen_{args['hr']}bpm_{args['site']}_{args['duration']}s_{args['seed']}.wav"
+        self.send(200, data, "audio/wav", {"Content-Disposition": f'attachment; filename="{filename}"'})
 
 
 def main():

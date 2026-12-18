@@ -103,10 +103,33 @@ boundary to the 4 kHz sample grid, preserving the requested mean period.
 Changing labels or seed while keeping the rate fixed leaves this schedule
 unchanged. This mode does not model beat-to-beat variability.
 
-The four-second window has 401 frames at 10 ms intervals, including both
-endpoints. Each frame carries four phase indicators and a fractional
-progress value within the full phase, even when the phase extends outside
-the window. At the final frame we use the last phase inside the window,
-matching the original training transform.
+## How longer requests keep one beat schedule
+
+The demo accepts **4–16 seconds** in whole seconds. A-4000 always receives
+four-second windows. The encoder computes beat boundaries once across the
+entire synthesis interval, then the engine takes windows starting at
+0, 2, 4 seconds and so on. Only the first window starts in mid-diastole by
+design. Every later window begins at the phase determined by the same
+clock. For example, at 80 bpm a two-second step spans two and two-thirds
+beats, so resetting the phase after each step would shift the beat times.
+
+Each four-second window has 401 frames at 10 ms intervals, including both
+endpoints. Adjacent windows share 201 identical frames of timing input.
+Each frame carries four phase indicators and a fractional progress value
+within the full phase, even when the phase extends outside the window.
+At each window's right endpoint we assign the phase of its last audio
+sample, matching the original training transform.
+
+| Request | Window starts (s) | Generated span | Delivered span |
+|---|---|---|---|
+| 4 s | 0 | 4 s | 4 s |
+| 8 s | 0, 2, 4 | 8 s | 8 s |
+| 15 s | 0, 2, 4, 6, 8, 10, 12 | 16 s | First 15 s |
+| 16 s | 0, 2, 4, 6, 8, 10, 12 | 16 s | 16 s |
+
+For an odd duration the engine completes the last window and trims one
+second from the end. This keeps the model input shape fixed. The shared
+clock ensures that the timing instructions agree in the overlap. Generated
+audio may still vary across joins or miss a target beat.
 
 [Condition encoder](../hsgen/conditions.py) · [Unit tests](../tests/test_conditions.py)

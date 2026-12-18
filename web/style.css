@@ -1,13 +1,12 @@
 :root {
   --ink:#142d34; --text:#314d55; --muted:#60767b; --line:#d6e1e2; --accent:#00766a;
   --selected:#e1f6ef; --dark:#102a31;
-  font:15px/1.45 "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+  font:15px/1.45 "Segoe UI", system-ui, sans-serif;
   color:var(--ink); background:#eef4f3; font-variant-numeric:tabular-nums;
 }
 * {box-sizing:border-box}
 body,h1,h2,p,form,fieldset,legend {margin:0;padding:0}
 [hidden] {display:none!important}
-:lang(en) {letter-spacing:0}
 input,button,select,a {margin:0;font:inherit;color:inherit;min-width:0}
 button,a {display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;white-space:nowrap;line-height:1.2}
 button,input,fieldset {border:0;background:none}
@@ -26,14 +25,12 @@ fieldset {min-inline-size:0}
 .brand span:first-of-type {letter-spacing:-.9px}
 .logo {color:var(--accent);width:35px;height:35px}
 .subtitle {margin-left:6px;border-left:1px solid var(--line);padding-left:16px;font-size:1.02rem;letter-spacing:.02em;font-weight:500;color:var(--text)}
-.tools {gap:20px}
 #status {display:flex;align-items:center;gap:9px;font-size:.84rem;color:var(--muted)}
 #status i {width:7px;height:7px;border-radius:50%;background:#a5b1b1;box-shadow:0 0 0 4px #eff4f4}
 #status[data-status=ready] i {background:#0b9880;box-shadow:0 0 0 4px #e6f7f2}
 #status[data-status=offline] i {background:#b9772c;box-shadow:0 0 0 4px #fff3e1}
 .quiet {height:36px;border-radius:8px;padding:0 12px;color:var(--text);font-size:.92rem;font-weight:500}
 .quiet:hover {background:#e2eeed}
-#language {border:1px solid var(--line);min-width:76px;font-size:.87rem}
 main {padding-block:26px 18px}
 .panel,.player {border-radius:18px;box-shadow:0 3px 8px #18313306,0 8px 26px #18313304}
 .panel {background:white;border:1px solid #dbe5e4}
@@ -84,11 +81,15 @@ select {width:100%;height:40px;cursor:pointer;padding:0 12px;font-weight:400;fon
 .shapes {grid-template-columns:repeat(5,1fr);gap:7px}
 .shapes label>span {min-height:67px;display:flex;flex-direction:column;gap:5px;font-size:.87rem}
 .shapes svg {height:20px;width:42px;stroke:currentColor;stroke-width:1.45;fill:currentColor;fill-opacity:.16;stroke-linejoin:round}
-:lang(en) .shapes label>span {font-size:.81rem}
+.shapes label>span {font-size:.81rem}
 #support {margin-top:13px;font-size:.85rem;color:var(--muted);line-height:1.45;min-height:1.45em}
 #support[data-rare=true] {color:#95500d}
-.actions {border-top:1px solid #e1e9e9;padding:16px clamp(20px,3vw,34px)}
-.seed {display:flex;align-items:center;gap:12px}
+.actions {justify-content:flex-start;gap:26px;border-top:1px solid #e1e9e9;padding:16px clamp(20px,3vw,34px)}
+.go {margin-left:auto}
+.duration,.seed {display:flex;align-items:center;gap:12px}
+#duration {height:37px;width:89px}
+#progress {display:flex;align-items:center;justify-content:space-between;gap:12px;margin:12px 0 -8px;padding:10px 16px;color:#085e55;background:#d9f3ea;border-radius:10px;font-size:.92rem}
+#elapsed {color:var(--text);font-size:.84rem;white-space:nowrap}
 .seed-input {height:37px}
 #seed {width:123px;padding-left:12px;font-size:.9rem}
 #seed::placeholder {color:var(--muted)}
@@ -142,12 +143,11 @@ footer {padding:16px 3px 0;display:flex;justify-content:space-between;gap:12px;f
   .actions {padding:15px 20px}
   .site label>span {padding-inline:10px;gap:6px}
   .split {gap:10px}
-  :lang(en) .shapes label>span {font-size:.75rem}
+  .shapes label>span {font-size:.75rem}
 }
 @media(max-width:850px){
   .wrap {width:min(calc(100% - 36px),680px)}
   .masthead>.wrap {height:64px}
-  .tools {gap:12px}
   .brand {font-size:1.4rem;gap:8px}
   .subtitle {font-size:.92rem;margin-left:2px;padding-left:10px}
   .conditions {grid-template-columns:1fr;gap:20px;padding:21px 24px}
@@ -161,31 +161,40 @@ footer {padding:16px 3px 0;display:flex;justify-content:space-between;gap:12px;f
   .transport {flex-wrap:wrap}
   #clip-info {order:1;width:100%;text-align:left}
   #clip-info:empty {display:none}
-  .actions {padding:15px 24px}
+  .actions {padding:15px 24px;gap:12px}
+  .actions .go {gap:6px}
+  #generate {min-width:132px;padding-inline:16px}
+  #seed {width:105px}
+  .duration,.seed {gap:7px}
 }
 @media(max-width:640px){
   :root {font-size:14px}
   main {padding-top:14px}
   .wrap {width:calc(100% - 24px)}
-  .subtitle,#status {display:none}
+  .subtitle {display:none}
   .logo {width:31px;height:31px}
   .masthead>.wrap {height:58px}
+  #status {font-size:.8rem}
   .conditions {padding:17px;gap:16px}
   .conditions section+section {padding-top:16px}
   .split {grid-template-columns:1fr 1fr}
-  .actions {padding:14px 17px;flex-direction:column;align-items:stretch}
+  .actions {display:grid;grid-template-columns:1fr 1.4fr;padding:14px 17px;align-items:stretch}
+  .duration,.seed {display:grid;gap:6px;min-width:0}
+  #duration,.seed-input,#seed {width:100%}
+  #duration {height:43px}
+  .seed-input button {flex-shrink:0}
+  .actions .go {grid-column:span 2;margin:0;gap:12px}
+  #progress {font-size:.85rem;flex-wrap:wrap;gap:3px}
   .stepper,.seed-input,select,.options:not(.presence) label>span {min-height:43px}
   .stepper button,.seed-input button {width:40px}
   .site label>span {font-size:.85rem}
-  .seed {justify-content:space-between}
-  .go {gap:13px}
   #generate {flex:1}
   .player {padding:14px 17px;margin-top:14px}
   .mode button {padding:8px 10px}
   .shapes {gap:5px}
   .shapes label>span {padding:8px 2px;font-size:.86rem}
-  :lang(en) .shapes {grid-template-columns:repeat(3,1fr)}
-  :lang(en) .shapes label>span {font-size:.85rem}
+  .shapes {grid-template-columns:repeat(3,1fr)}
+  .shapes label>span {font-size:.85rem}
   #graph {height:121px}
   .history {display:grid;grid-template-columns:1fr auto;gap:6px}
   .history label {grid-column:span 2}
@@ -193,7 +202,6 @@ footer {padding:16px 3px 0;display:flex;justify-content:space-between;gap:12px;f
   footer {flex-wrap:wrap;gap:6px}
 }
 @media(max-width:455px){
-  #language {min-width:68px}
   .conditions,.actions,.player {padding-inline:14px}
   .split {grid-template-columns:1fr;gap:12px;margin-bottom:13px}
   .grades {grid-template-columns:repeat(4,1fr)}
@@ -205,7 +213,7 @@ footer {padding:16px 3px 0;display:flex;justify-content:space-between;gap:12px;f
   #time {font-size:.8rem}
   h2 {font-size:1.06rem;gap:6px}
   .heading {gap:5px}
-  :lang(en) .heading h2 {font-size:1rem}
+  .heading h2 {font-size:1rem}
   .mode button {padding-inline:7px}
   .shapes svg {width:34px}
 }
@@ -214,6 +222,9 @@ footer {padding:16px 3px 0;display:flex;justify-content:space-between;gap:12px;f
   .site label>span {flex-direction:row;gap:8px}
   .shapes {grid-template-columns:repeat(3,1fr)}
   .transport,.transport>.row {gap:5px}
+  .player-head {flex-wrap:wrap}
+  #seed {padding-left:6px;font-size:.85rem}
+  .seed-input button {width:31px}
   #download {padding-inline:6px}
   .mode button {font-size:.78rem}
   #play {width:34px;height:34px}
