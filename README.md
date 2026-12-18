@@ -10,16 +10,16 @@ Generate **4–16 seconds of heart sounds** in a browser with a local PyTorch mo
 
 ## Run the app
 
-1. Use Python 3.11–3.13 with NumPy and PyTorch. The development app was checked on Windows with Python 3.13, NumPy 2.2.3 and CPU PyTorch 2.8.
-2. Place the separately supplied **A-4000.pt** file in `models/`, beside `A-4000.json`. The app checks its SHA-256 digest before loading. The local demo bundle already includes this file. The Git repository excludes model weights, training records and audio.
-3. From the project root, run the commands below. On a configured Windows machine you can double-click **Start HSGen.cmd**.
+**The pretrained A-4000 model is included.** [Download the project ZIP](https://github.com/BaoXinQi/HSGen/archive/refs/heads/main.zip) and extract it, or clone this repository. The app loads [the weights](models/A-4000.pt) locally and verifies their SHA-256 digest against [the model metadata](models/A-4000.json). You can generate heart sounds without training or obtaining patient recordings.
+
+Use Python 3.11–3.13. Open a terminal in the extracted folder containing `requirements.txt`, then install the dependencies and start the app.
 
 ```bash
 python -m pip install -r requirements.txt
 python -m hsgen.app
 ```
 
-Open [the local app](http://127.0.0.1:8765/) if your browser does not open automatically. The server binds to the loopback interface and handles one inference at a time. Use `--device cpu`, `--port 8766` or `--no-open` as needed. Stop a foreground instance with Ctrl+C. The GitHub repository hosts the source code. It does not host a public inference endpoint.
+On Windows, you can also double-click **Start HSGen.cmd** after installing the dependencies. Open [the local app](http://127.0.0.1:8765/) if your browser does not open automatically. The app runs on your computer, supports CPU inference and handles one request at a time. Use `--device cpu`, `--port 8766` or `--no-open` as needed. Stop a foreground instance with Ctrl+C.
 
 ## Compare two sounds
 

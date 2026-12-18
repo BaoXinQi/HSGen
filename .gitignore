@@ -1,4 +1,4 @@
-# Only code, aggregate constants and documentation belong here.
+# Keep local data and checkpoints private except for the shipped A-4000 model.
 __pycache__/
 *.py[cod]
 .venv/
@@ -32,6 +32,7 @@ venv/
 /private/
 /models/*
 !/models/A-4000.json
+!/models/A-4000.pt
 .DS_Store
 Thumbs.db
 .vscode/

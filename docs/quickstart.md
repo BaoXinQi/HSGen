@@ -1,6 +1,6 @@
 # HSGen quick start
 
-The local Windows bundle includes the model weights. On a configured computer, double-click **Start HSGen.cmd**. The app opens at [127.0.0.1:8765](http://127.0.0.1:8765/). You can launch the same way after restarting the computer.
+The [GitHub ZIP](https://github.com/BaoXinQi/HSGen/archive/refs/heads/main.zip) and Git clones include the pretrained A-4000 weights. Extract the ZIP before use. For the first run, follow the [setup instructions](#command-line). Once dependencies are installed, Windows users can double-click **Start HSGen.cmd** to open [the local app](http://127.0.0.1:8765/).
 
 ## Make your first recording
 
@@ -24,14 +24,14 @@ The browser holds the last ten clips in memory. Save recordings before closing o
 
 ## Command line
 
-For a fresh installation, extract the local bundle, install Python 3.11–3.13 and run these commands from the HSGen directory.
+Install Python 3.11–3.13 and run these commands from the project directory containing `requirements.txt`.
 
 ```bash
 python -m pip install -r requirements.txt
 python -m hsgen.app
 ```
 
-If you cloned the repository, place the separately provided `models/A-4000.pt` beside its matching metadata file first. The app can run offline after setup. It listens only on this computer. Press Ctrl+C to stop a foreground server or pass `--port 8766` to select another port.
+The app runs offline after setup and listens only on this computer. Press Ctrl+C to stop a foreground server or pass `--port 8766` to select another port. If you have an older copy without `models/A-4000.pt`, download and extract the current ZIP or update your clone. Keep the weights and `models/A-4000.json` together.
 
 ## Python example
 
